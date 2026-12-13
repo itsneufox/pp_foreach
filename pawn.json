@@ -1,0 +1,7 @@
+{
+	"user": "itsneufox",
+	"repo": "pp_foreach",
+	"dependencies": [
+		"IS4Code/PawnPlus"
+	]
+}
