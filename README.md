@@ -129,9 +129,14 @@ The numbers depend on your computer, so compare the columns instead of the exact
 
 ## Tests
 
+`setup.py` builds a test server from public downloads, on Linux or Windows:
+
 ```bash
-python3 tests/run.py --server-root /path/to/openmp-server --include-dir /path/to/includes
+python3 tests/setup.py test-server
+python3 tests/run.py --server-root test-server --include-dir test-server/deps
 ```
+
+On 64-bit Linux this needs the 32-bit versions of libc, libstdc++ and libatomic.
 
 ## AI disclosure
 
