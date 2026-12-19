@@ -218,9 +218,67 @@ stock TestForms()
     Check(seen[0] > 800 && seen[7] > 800 && seen[23] > 800, "Iter_Random is even", seen[0], seen[7]);
 }
 
+stock FirstAbove(minimum)
+{
+    foreach (new i : List) if (i > minimum) return i;
+    return -1;
+}
+
+// A loop can be two loops inside, which the script should never notice.
+stock TestControlFlow()
+{
+    Iter_Clear(List);
+    Iter_Add(List, 0); Iter_Add(List, 7); Iter_Add(List, 9); Iter_Add(List, 23);
+
+    foreach (new i : List) { Add(i); if (i == 7) break; }
+    foreach (new i : List) { Add(i); break; }
+    foreach (new Group:i : List) { Add(_:i); if (_:i == 7) break; }
+    foreach (List, i) { Add(i); if (i == 7) break; }
+    foreach (new i : Reverse(List)) { Add(i); if (i == 9) break; }
+    Expect("0 7 0 0 7 0 7 23 9 ", "break");
+
+    foreach (new i : List) { if (i == 7) continue; Add(i); }
+    foreach (new i : Reverse(List)) { if (i == 7) continue; Add(i); }
+    Expect("0 9 23 23 9 0 ", "continue");
+
+    foreach (new a : List)
+    {
+        foreach (new b : List)
+        {
+            if (b == 7) break;
+            Add(b);
+        }
+        if (a == 9) break;
+        Add(a);
+    }
+    Expect("0 0 0 7 0 ", "break in nested loops");
+
+    Check(FirstAbove(7) == 9 && FirstAbove(23) == -1, "return", FirstAbove(7), FirstAbove(23));
+
+    for (new n; n < 2; n++)
+    {
+        if (n) foreach (new i : List) { Add(i); } else Add(100);
+    }
+    Expect("100 0 7 9 23 ", "else after a loop");
+
+    foreach (new i : List) { Iter_Remove(List, i); Iter_Remove(List, 7); Add(i); if (i == 9) break; }
+    Expect("0 9 ", "break after removing the current value");
+    Check(Iter_Count(List) == 1 && Iter_First(List) == 23, "values after that break", Iter_Count(List), Iter_First(List));
+
+    Iter_Add(List, 0); Iter_Add(List, 7);
+    foreach (new i : List) { Iter_Remove(List, i); if (i == 7) continue; Add(i); }
+    Expect("0 23 ", "continue after removing the current value");
+
+    Iter_Add(List, 0); Iter_Add(List, 7);
+    new value;
+    foreach (value : List) {}
+    Check(value == ITER_NONE, "existing variable after the loop", value);
+}
+
 public OnGameModeInit()
 {
     TestForms();
+    TestControlFlow();
     Iter_Clear(List);
     TestRandomOperations();
     printf("PP_FOREACH_TEST_RESULT failures=%d", failures);

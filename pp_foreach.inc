@@ -203,10 +203,18 @@ stock PP_IterResume(const links[], link)
 //
 // The macros below try each form in turn. When one doesn't match, the name that is
 // left behind is still valid there: `new`, or a tag in front of an expression.
+//
+// A new variable gets two loops, because that is the fastest:
+//
+//   for (new i = first; i >= 0; i = resume) for (; i >= 0; i = next) { ... }
+//
+// The inner one does all the work, and ends at any negative link. The outer one then continues
+// if that was because the current value was removed. After a `break`, `i` is not negative, and
+// the outer loop ends too. An existing variable has to keep its value then, so it gets one loop.
 #define foreach%1(%0) for(new PP_FE_OLD|||PP_FE_COLON|||%0|||)
 
 // Name, i
-#define PP_FE_OLD|||PP_FE_COLON|||%0,%1||| %1=_:pp_fe_f:pp_fe_g:%0|||;(_:%1>=0||(_:%1=pp_fe_e:pp_fe_h:%0|||%1|||)>=0);pp_fe_r:pp_fe_s:%0|||%1|||
+#define PP_FE_OLD|||PP_FE_COLON|||%0,%1||| %1=_:pp_fe_f:pp_fe_g:%0|||;pp_fe_l:%0|||%1|||
 
 // Moves whatever is in front of the first colon.
 #define new%0|||%1|||%2:%3||| %1|||%0|||%2|||%3|||
@@ -219,10 +227,13 @@ stock PP_IterResume(const links[], link)
 #define PP_FE_VAR|||%0|||%1||| (_:%0=_:pp_fe_f:pp_fe_g:%1|||);(_:%0>=0||(_:%0=pp_fe_e:pp_fe_h:%1|||%0|||)>=0);pp_fe_r:pp_fe_s:%1|||%0|||
 
 // new i : Name
-#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_f:pp_fe_g:%1|||;(_:%0>=0||(_:%0=pp_fe_e:pp_fe_h:%1|||%0|||)>=0);pp_fe_r:pp_fe_s:%1|||%0|||
+#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
 
 // new Tag:i : Name
-#define PP_FE_TAG|||%9PP_FE_NEW|||new%0|||%1|||%2||| new%0:%1=%0:(_:pp_fe_f:pp_fe_g:%2|||);(_:%1>=0||(_:%1=pp_fe_e:pp_fe_h:%2|||%1|||)>=0);pp_fe_r:pp_fe_s:%2|||%1|||
+#define PP_FE_TAG|||%9PP_FE_NEW|||new%0|||%1|||%2||| new%0:%1=%0:(_:pp_fe_f:pp_fe_g:%2|||);pp_fe_l:%2|||%1|||
+
+// The rest of both loops. `~i & cellmin` is a faster way to write `i >= 0`.
+#define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_r:pp_fe_s:%0|||%1|||
 
 // The first value.
 #define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| PP_IterPrev(pp_a@%0,-1)
@@ -231,6 +242,10 @@ stock PP_IterResume(const links[], link)
 // When there is no next value: was the current one removed, or is this the end?
 #define pp_fe_e:pp_fe_h:%9Reverse(%0)%8|||%1||| (-1)
 #define pp_fe_h:%0|||%1||| PP_IterResume(pp_a@%0,_:%1)
+
+// The same for the outer loop, without a call when nothing was removed.
+#define pp_fe_o:pp_fe_p:%9Reverse(%0)%8|||%1||| (-1)
+#define pp_fe_p:%0|||%1||| (_:%1<-2?PP_IterResume(pp_a@%0,(_:%1)):-1)
 
 // The step to the next value.
 #define pp_fe_r:pp_fe_s:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterPrev(pp_a@%0,_:%1))
