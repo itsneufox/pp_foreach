@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.1.0 - 2026/12/19
 
 New: `foreach` works with PawnPlus lists, maps and pools, also with arrays. See the README.
 
