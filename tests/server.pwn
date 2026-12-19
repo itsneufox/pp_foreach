@@ -26,6 +26,18 @@ public OnGameModeInit()
     CreateActor(1, 0.0, 0.0, 3.0, 0.0);
     CreateActor(1, 5.0, 0.0, 3.0, 0.0);
     Check(Iter_Count(Vehicle) == 3 && Iter_Count(Actor) == 2, "vehicles and actors are added");
+
+    // The server creates three carriages for a train, and destroys them with it.
+    new train = AddStaticVehicle(538, 0.0, 50.0, 3.0, 0.0, 1, 1), valid;
+    for (new i = 1; i < MAX_VEHICLES; i++)
+    {
+        Check(Iter_Contains(Vehicle, i) == IsValidVehicle(i), "train carriages are added");
+        valid += _:IsValidVehicle(i);
+    }
+    Check(valid == 7 && Iter_Count(Vehicle) == 7, "number of vehicles with a train");
+    DestroyVehicle(train);
+    for (new i = 1; i < MAX_VEHICLES; i++) Check(Iter_Contains(Vehicle, i) == IsValidVehicle(i), "train carriages are removed");
+    Check(Iter_Count(Vehicle) == 3, "number of vehicles without the train");
     SetTimer("Step", 200, true);
     return 1;
 }

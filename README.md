@@ -1,6 +1,6 @@
 # pp_foreach
 
-`foreach` for open.mp: loop over players, NPCs, vehicles, actors and your own lists.
+`foreach` for open.mp: loop over players, NPCs, vehicles, actors, your own lists, and PawnPlus lists, maps and pools.
 
 ```pawn
 #include <pp_foreach>
@@ -31,8 +31,9 @@ On Linux, compile with `-Z+`. Tested with version 3.10.11 of the compiler, older
 | `Vehicle` | Vehicles |
 | `Actor` | Actors |
 
-* They are updated automatically, also for vehicles and actors that another script creates
+* They are updated automatically, also for vehicles and actors that another script creates, and for the carriages of trains
 * Players are added before your `OnPlayerConnect`, and removed after every `OnPlayerDisconnect`
+* If a filterscript returns 0 in one of these callbacks, the server doesn't call it in the filterscripts loaded after it. Their iterators then miss that change
 
 ## Loops
 
@@ -54,6 +55,38 @@ foreach (new i : Vehicle)
 }
 ```
 
+`Iter_Clear` ends the loop, even if you add values after it. Don't set the loop variable to a value that isn't in the iterator.
+
+## PawnPlus lists, maps and pools
+
+```pawn
+foreach (new value : List(list))              // Every value of a list
+foreach (new key : Map(map))                  // Every key of a map
+foreach (new value : Pool(pool))              // Every value of a pool
+foreach (new Float:x : List(list))            // With a tag
+foreach (new data[E_DATA] : List(list))       // Whole arrays, with `enum _:E_DATA`
+```
+
+`foreach_iter` gives you the PawnPlus iterator of a loop, for everything else:
+
+```pawn
+foreach (new key : Map(map))
+{
+    printf("%d = %d", key, iter_get(foreach_iter(key)));
+}
+
+foreach (new value : List(list))
+{
+    if (value == 5) iter_erase(foreach_iter(value), true);
+}
+```
+
+* Only remove elements with `iter_erase(..., true)`. If the container is changed in another way, such as with `list_remove`, the loop can end early
+* An array gets 0 in the cells that an element doesn't fill. If it is too small, the rest of the element is left out
+* Don't use `wait_ms` and similar functions inside these loops, PawnPlus deletes the iterator in the meantime
+* An empty element (an array with 0 cells) causes an error when you loop with a single value
+* Only with a new variable, and not with `Reverse` or linked lists
+
 ## Your own iterators
 
 An iterator is a list of unique numbers from 0 to its size - 1. They are always looped over in ascending order.
@@ -66,7 +99,7 @@ Iter_Add(Admins, playerid);
 Iter_Add(Friends[playerid], friendid);
 ```
 
-They don't have to be initialised. Names can have up to 26 characters.
+They don't have to be initialised. Names can have up to 26 characters. Don't use an index with side effects, such as `Friends[i++]`: it can run more than once.
 
 | Function | Result |
 |---|---|
@@ -104,21 +137,21 @@ Compared with the public versions of [samp-foreach](https://github.com/karimcamb
 
 | Nanoseconds per operation | pp_foreach | samp-foreach | Open-GTO foreach | YSI y_iterate |
 |---|---:|---:|---:|---:|
-| Loop, 1000 of 1000 values | **13** | **13** | **13** | 15 |
-| Loop, 50 of 1000 values | **14** | 16 | **14** | 16 |
-| Loop over 50 connected NPCs (`Character`) | **14** | 16 | **15** | 16 |
-| Loop with an existing variable, 1000 of 1000 values | **17** | **17** | **16** | 18 |
-| Add and remove 1000 values, in order | **142** | 4,842 | 4,925 | 200 |
-| Add and remove 1000 values, shuffled | **215** | 5,858 | 5,928 | 282 |
-| `Iter_Contains` | **45** | **45** | **46** | 50 |
-| `Iter_Random`, 50 of 1000 values | **190** | 577 | 588 | 509 |
-| `Iter_Last`, 50 of 1000 values | **60** | 395 | 405 | 90 |
-| `Iter_Free`, the first 500 of 1000 used | **2,500** | 10,250 | 10,750 | 11,250 |
-| `Iter_Clear`, 1000 of 1000 values | **7,812** | 20,833 | 19,531 | 16,927 |
-| Add 50 of 1000 values and `Iter_Clear` | **12,250** | 52,000 | 52,250 | 27,750 |
+| Loop, 1000 of 1000 values | **13** | **12** | **12** | 17 |
+| Loop, 50 of 1000 values | **14** | **15** | **15** | 17 |
+| Loop over 50 connected NPCs (`Character`) | **14** | **15** | **16** | 17 |
+| Loop with an existing variable, 1000 of 1000 values | **16** | **17** | 18 | 18 |
+| Add and remove 1000 values, in order | **158** | 5,100 | 5,125 | 192 |
+| Add and remove 1000 values, shuffled | **222** | 6,130 | 6,342 | 278 |
+| `Iter_Contains` | **42** | **44** | 47 | 48 |
+| `Iter_Random`, 50 of 1000 values | **179** | 581 | 577 | 456 |
+| `Iter_Last`, 50 of 1000 values | **55** | 385 | 395 | 90 |
+| `Iter_Free`, the first 500 of 1000 used | **2,500** | 10,500 | 10,750 | 11,500 |
+| `Iter_Clear`, 1000 of 1000 values | **7,812** | 19,531 | 22,135 | 16,927 |
+| Add 50 of 1000 values and `Iter_Clear` | **12,750** | 52,750 | 53,000 | 28,250 |
 
 AMD Ryzen 7 5800X 8-Core Processor, Linux, 7 runs, median. Bold: the fastest, and anything within 10% of it.
-Without a library, checking every id with `IsPlayerConnected`: 440 per connected NPC.
+Without a library, checking every id with `IsPlayerConnected`: 460 per connected NPC.
 
 * **Loops are as fast** as in the standalone versions, and slightly faster than in YSI
 * **Adding and removing is much faster** than in the standalone versions, and faster than in YSI
