@@ -13,7 +13,7 @@
 #define SIZE 1000
 #define BOTS 50
 
-new Iterator:Full<SIZE>, Iterator:Sparse<SIZE>, Iterator:Work<SIZE>;
+new Iterator:Full<SIZE>, Iterator:Sparse<SIZE>, Iterator:Work<SIZE>, Iterator:Many[64]<SIZE>;
 new order[SIZE], started, bots, round;
 
 main() {}
@@ -73,6 +73,11 @@ public Bench()
 		case 5: AddRemoveShuffled();
 		case 6: Contains();
 		case 7: RandomValue();
+		case 8: LoopExisting();
+		case 9: LastValue();
+		case 10: FreeValue();
+		case 11: ClearFull();
+		case 12: AddClearSparse();
 		default:
 		{
 			print("BENCH_RESULT failures=0");
@@ -170,10 +175,71 @@ stock RandomValue()
 {
 	new valid = 1;
 	Start();
-	for (new n; n < 100000; n++)
+	for (new n; n < 1000000; n++)
 	{
 		new value = Iter_Random(Sparse);
 		if (value < 0 || value >= SIZE || value % (SIZE / BOTS)) valid = 0;
 	}
-	Stop("random", 100000, valid);
+	Stop("random", 1000000, valid);
+}
+
+stock LoopExisting()
+{
+	new sum, i;
+	Start();
+	for (new n; n < 5000; n++)
+	{
+		foreach (i : Full) sum += i;
+	}
+	Stop("loop_existing", 5000 * SIZE, sum);
+}
+
+stock LastValue()
+{
+	new sum;
+	Start();
+	for (new n; n < 200000; n++) sum += Iter_Last(Sparse);
+	Stop("last", 200000, sum);
+}
+
+stock FreeValue()
+{
+	new sum;
+	for (new i; i < SIZE / 2; i++) Iter_Add(Work, i);
+	Start();
+	for (new n; n < 4000; n++) sum += Iter_Free(Work);
+	Stop("free", 4000, sum);
+}
+
+// Only measures Iter_Clear, not adding the values.
+stock ClearFull()
+{
+	new total, left;
+	Iter_Init(Many);
+	for (new n; n < 12; n++)
+	{
+		for (new m; m < 64; m++)
+		{
+			for (new i; i < SIZE; i++) Iter_Add(Many[m], i);
+		}
+		Start();
+		for (new m; m < 64; m++) Iter_Clear(Many[m]);
+		total += GetTickCount() - started;
+		for (new m; m < 64; m++) left += Iter_Count(Many[m]);
+	}
+	started = GetTickCount() - total;
+	Stop("clear_full", 12 * 64, left);
+}
+
+// Clearing a few values is too fast to measure without adding them.
+stock AddClearSparse()
+{
+	Iter_Clear(Work);
+	Start();
+	for (new n; n < 4000; n++)
+	{
+		for (new i; i < SIZE; i += SIZE / BOTS) Iter_Add(Work, i);
+		Iter_Clear(Work);
+	}
+	Stop("add_clear_sparse", 4000, Iter_Count(Work));
 }
