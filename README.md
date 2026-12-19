@@ -19,7 +19,7 @@ It uses the same syntax as the old `foreach` and YSI's `y_iterate`, so most scri
 2. Install [PawnPlus](https://github.com/IS4Code/PawnPlus) (include and plugin)
 3. Include it: `#include <pp_foreach>`
 
-On Linux, compile with `-Z+`.
+On Linux, compile with `-Z+`. Tested with version 3.10.11 of the compiler, older ones may not work.
 
 ## Built-in iterators
 
@@ -104,18 +104,18 @@ Compared with the public versions of [samp-foreach](https://github.com/karimcamb
 
 | Nanoseconds per operation | pp_foreach | samp-foreach | Open-GTO foreach | YSI y_iterate |
 |---|---:|---:|---:|---:|
-| Loop, 1000 of 1000 values | 15 | **12** | **13** | 14 |
-| Loop, 50 of 1000 values | 17 | **14** | **13** | 15 |
-| Loop over 50 connected NPCs (`Character`) | 16 | **13** | **13** | **14** |
-| Add and remove 1000 values, in order | **142** | 5,383 | 5,158 | 200 |
-| Add and remove 1000 values, shuffled | **245** | 6,565 | 6,242 | 282 |
-| `Iter_Contains` | **41** | 50 | 48 | 50 |
-| `Iter_Random`, 50 of 1000 values | **460** | 590 | 560 | **450** |
+| Loop, 1000 of 1000 values | **11** | 15 | **12** | 14 |
+| Loop, 50 of 1000 values | **13** | 15 | **14** | 16 |
+| Loop over 50 connected NPCs (`Character`) | **13** | 15 | 16 | 16 |
+| Add and remove 1000 values, in order | **150** | 4,925 | 5,400 | 200 |
+| Add and remove 1000 values, shuffled | **242** | 6,212 | 6,635 | 288 |
+| `Iter_Contains` | **40** | 48 | 51 | 51 |
+| `Iter_Random`, 50 of 1000 values | **520** | 600 | 600 | **490** |
 
 AMD Ryzen 7 5800X 8-Core Processor, Linux, 7 runs, median. Bold: the fastest, and anything within 10% of it.
-Without a library, checking every id with `IsPlayerConnected`: 420 per connected NPC.
+Without a library, checking every id with `IsPlayerConnected`: 440 per connected NPC.
 
-* **Loops are slower**, by about 3 nanoseconds per step. For a loop over 50 players that is about 0.15 microseconds in total. `foreach (i : Player)`, with an existing variable, is a bit slower than `foreach (new i : Player)`
+* **Loops are faster** than in YSI, by about 3 nanoseconds per step, and as fast as or faster than in the standalone versions. This is with `foreach (new i : Player)`, compiled with `-d3`. With an existing variable, `foreach (i : Player)`, they are slower
 * **Adding and removing is much faster** than in the standalone versions, and faster than in YSI
 * The rest is as fast as the fastest one, or close to it
 
@@ -124,6 +124,8 @@ Check it yourself. This downloads the other libraries at fixed commits, runs the
 ```bash
 python3 tests/benchmark.py --server-root /path/to/openmp-server --include-dir /path/to/includes
 ```
+
+YSI also needs [amx_assembly](https://github.com/Zeex/amx_assembly) in one of the include folders.
 
 The numbers depend on your computer, so compare the columns instead of the exact times.
 

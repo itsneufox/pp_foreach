@@ -269,6 +269,16 @@ stock TestControlFlow()
     foreach (new i : List) { Iter_Remove(List, i); if (i == 7) continue; Add(i); }
     Expect("0 23 ", "continue after removing the current value");
 
+    // Arrays of iterators, with an expression as the index, and local iterators in nested loops.
+    new Iterator:Local[3]<SIZE>, one = 1;
+    Iter_Add(Local[2], 4); Iter_Add(Local[2], 8); Iter_Add(Many[one], 5); Iter_Add(Many[one], 6);
+    foreach (new i : Local[one + 1])
+    {
+        foreach (new Group:j : Many[Iter_Count(Many[one]) - one]) { Add(i); Add(_:j); }
+        Iter_Remove(Local[2], i);
+    }
+    Expect("4 5 4 6 8 5 8 6 ", "nested loops over arrays of iterators");
+
     Iter_Add(List, 0); Iter_Add(List, 7);
     new value;
     foreach (value : List) {}

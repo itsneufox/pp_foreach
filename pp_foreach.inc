@@ -233,7 +233,7 @@ stock PP_IterResume(const links[], link)
 #define PP_FE_TAG|||%9PP_FE_NEW|||new%0|||%1|||%2||| new%0:%1=%0:(_:pp_fe_f:pp_fe_g:%2|||);pp_fe_l:%2|||%1|||
 
 // The rest of both loops. `~i & cellmin` is a faster way to write `i >= 0`.
-#define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_r:pp_fe_s:%0|||%1|||
+#define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_t:pp_fe_u:pp_fe_v:%0|||%1|||
 
 // The first value.
 #define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| PP_IterPrev(pp_a@%0,-1)
@@ -250,6 +250,13 @@ stock PP_IterResume(const links[], link)
 // The step to the next value.
 #define pp_fe_r:pp_fe_s:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterPrev(pp_a@%0,_:%1))
 #define pp_fe_s:%0|||%1||| (_:%1=pp_a@%0[_:%1])
+
+// The same for the inner loop. This is `i = links[i]` as well, but `lidx` does that in one
+// instruction, without a bounds check. In an array of iterators, `Name[x]` is the offset from
+// that cell to the links, so add them first.
+#define pp_fe_t:pp_fe_u:pp_fe_v:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterPrev(pp_a@%0,_:%1))
+#define pp_fe_u:pp_fe_v:%0[%2]%3|||%1||| __emit(addr.u.pri pp_a@%0[%2],move.alt,load.i,add,move.alt,load.u.pri %1,lidx,stor.u.pri %1)
+#define pp_fe_v:%0|||%1||| __emit(addr.u.alt pp_a@%0[0],load.u.pri %1,lidx,stor.u.pri %1)
 
 // ---------------------------------------------------------------------------
 // Built-in iterators
