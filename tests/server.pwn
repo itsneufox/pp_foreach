@@ -1,4 +1,4 @@
-// Run by run.py. Tests the built-in iterators on a live server, together with a filterscript.
+// Tests the built-in iterators on a live server, together with a filterscript.
 #include "server.inc"
 
 new failures, step, npcs[3], seenOnDisconnect;

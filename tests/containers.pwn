@@ -1,4 +1,4 @@
-// Run by run.py. Loops over PawnPlus containers.
+// Loops over PawnPlus containers.
 #define PP_SYNTAX_FOR_LIST
 #include <open.mp>
 #include <pp_foreach>

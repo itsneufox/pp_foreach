@@ -1,4 +1,4 @@
-// Run by run.py. Compares iterators with a simple model, using random operations.
+// Compares iterators with a simple model, using random operations.
 #include <open.mp>
 #include <pp_foreach>
 

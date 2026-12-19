@@ -55,14 +55,11 @@ Everything else is in the [wiki](https://github.com/itsneufox/pp_foreach/wiki), 
 
 ## Tests
 
-`setup.py` builds a test server from public downloads, on Linux or Windows:
+With [pp_kit_tests](https://github.com/itsneufox/pp_kit_tests), on Linux or Windows:
 
 ```bash
-python3 tests/setup.py test-server
-python3 tests/run.py --server-root test-server --include-dir test-server/deps
+python3 pp_kit_tests/run.py pp_foreach
 ```
-
-On 64-bit Linux this needs the 32-bit versions of libc, libstdc++ and libatomic.
 
 ## AI disclosure
 
