@@ -97,8 +97,10 @@ stock TestRandomOperations()
                 // start to end has to be visited once, and removed values not at all.
                 new bool:before[SIZE], bool:visited[SIZE], last = -1;
                 before = model;
+                new expected = ModelNext(-1);
                 foreach (new i : List)
                 {
+                    Check(i == expected, "next while changing", i, expected);
                     Check(i > last, "order while changing", i, last);
                     last = i;
                     Check(model[i], "visited a removed value", i);
@@ -111,6 +113,7 @@ stock TestRandomOperations()
                         else Iter_Add(List, other), model[other] = true;
                         if (other > i) before[other] = false;
                     }
+                    expected = ModelNext(i);
                 }
                 for (new i; i < SIZE; i++) Check(!before[i] || visited[i], "skipped a value while changing", i, last);
             }
@@ -345,6 +348,71 @@ stock TestBig()
     }
 }
 
+// Every way to change a small iterator twice or three times inside a loop, compared with a simple array.
+#define SMALL 5
+stock TestChanges()
+{
+    new Iterator:Small<SMALL>, bool:has[SMALL];
+    for (new kind; kind < 3; kind++) for (new start = 1; start < 1 << SMALL; start++)
+    for (new ops; ops < (2 * SMALL) * (2 * SMALL) * (2 * SMALL); ops++)
+    {
+        Iter_Clear(Small);
+        for (new v; v < SMALL; v++) if ((has[v] = !!(start & 1 << v))) Iter_Add(Small, v);
+        new at = -1, existing;
+        #define STEP(%0) \
+            at = SmallNext(has, at, kind == 2); \
+            Check(_:%0 == at, "changes inside a loop", start, ops); \
+            for (new o = ops, n; n < 3; n++, o /= 2 * SMALL) \
+            { \
+                new v = o % (2 * SMALL) / 2; \
+                if (o & 1) Iter_Add(Small, v), has[v] = true; \
+                else Iter_Remove(Small, v), has[v] = false; \
+            }
+        if (kind == 0) foreach (new i : Small) { STEP(i) }
+        if (kind == 1) foreach (existing : Small) { STEP(existing) }
+        if (kind == 2) { at = SMALL; foreach (new i : Reverse(Small)) { STEP(i) } }
+        Check(SmallNext(has, at, kind == 2) == -1, "loop with changes stopped early", start, ops);
+        if (failures > 20) return;
+    }
+}
+
+stock SmallNext(const bool:has[SMALL], at, bool:reverse)
+{
+    do at += reverse ? -1 : 1;
+    while (0 <= at < SMALL && !has[at]);
+    return at < SMALL ? at : -1;
+}
+
+stock TestMoreForms()
+{
+    // Tags with a P, names with `new`, tagged indexes and arrays with two dimensions.
+    Iter_Clear(List);
+    Iter_Add(List, 2); Iter_Add(List, 5);
+    foreach (new WEAPON:weapon : List) Add(_:weapon);
+    foreach (new PP:p : Reverse(List)) Add(_:p);
+    foreach(new PlayerText:p:List) Add(_:p);
+    Expect("2 5 5 2 2 5 ", "tags with a P");
+    new renew, i_new, news[2], newest[2];
+    foreach (renew : List) Add(renew);
+    foreach (i_new : List) Add(i_new);
+    foreach (news[1] : List) Add(news[1]);
+    foreach (newest[0] : List) Add(newest[0]);
+    Expect("2 5 2 5 2 5 2 5 ", "variables with `new` in their name");
+    new Group:group = Group:1, Iterator:Grid[2][3]<10>;
+    Iter_Clear(Many[1]);
+    Iter_Add(Many[1], 3);
+    foreach (new i : Many[_:group]) Add(i);
+    Iter_Add(Grid[1][2], 4); Iter_Add(Grid[1][2], 9); Iter_Add(Grid[0][1], 7); Iter_Add(Grid[1][0], 1);
+    foreach (new i : Grid[1][2]) { Add(i); Iter_Remove(Grid[1][2], i); }
+    foreach (renew : Grid[0][1]) Add(renew);
+    foreach (new i : Reverse(Grid[1][0])) Add(i);
+    foreach (new i : Grid[_:group][0]) Add(i);
+    foreach (new i : Grid[0][0]) Add(i);
+    Expect("3 4 9 7 1 1 ", "tagged index and two dimensions");
+    Iter_Clear(Many[1]);
+    Check(Iter_Next(List, cellmax) == -1 && Iter_Next(List, SIZE) == -1 && Iter_Next(List, cellmin) == 2, "Iter_Next with invalid values");
+}
+
 stock TestFree()
 {
     // Every possible gap, in full and not so full iterators.
@@ -366,6 +434,8 @@ public OnGameModeInit()
 {
     TestForms();
     TestControlFlow();
+    TestMoreForms();
+    TestChanges();
     TestFree();
     TestBig();
     Iter_Clear(List);

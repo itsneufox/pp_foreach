@@ -36,8 +36,8 @@
 //   > 0   the next value (which can't be 0, since that is always the first one)
 //   0     not in the iterator
 //   -1    in the iterator, and the last value
-//   -2    removed, and there was no value after it
-//   < -2  removed: -2 - (the value after it), so that loops can continue from here
+//   -2    removed by Iter_Clear
+//   < -2  removed: the value itself and the one after it, so that loops can continue from here
 //
 // The link right before a value, when that one is not in the iterator, also says what the previous
 // value is, so that nobody has to search for it. The last link does the same for the last value.
@@ -88,6 +88,10 @@
 #define PP_ITER_BACK(%0,%1) (cellmin | (%1) << 15 | (%0) + 1)
 #define PP_ITER_IS_BACK(%0) (%0 < -0x40000000)
 #define PP_ITER_MAX_BACK (0x7FFF)
+
+// The link of a removed value: -(next << 15 | value). If there was nothing after it, `next` is the
+// value itself, and for 0 the link is -3. Bigger iterators don't have the space for `next`.
+#define PP_ITER_REMOVED(%0,%1) (size > 0x8000 ? -3 - (%0) : (%1) != -1 ? -((%1) << 15 | (%0)) : (%0) ? -((%0) << 15 | (%0)) : -3)
 
 stock bool:PP_IterContains(const links[], value, size = sizeof links)
 {
@@ -147,7 +151,7 @@ stock bool:PP_IterRemove(&count, &head, links[], value, size = sizeof links)
 		else while (!link || link < -1) link = links[--before];
 		links[before] = next;
 	}
-	links[value] = next == -1 ? -2 : -2 - next;
+	links[value] = PP_ITER_REMOVED(value, next);
 	if ((next == -1 ? (next = size) : next) <= PP_ITER_MAX_BACK) links[next - 1] = PP_ITER_BACK(before, next);
 	count--;
 	return true;
@@ -227,6 +231,7 @@ stock PP_IterWalk(value, const links[], steps)
 stock PP_IterNext(head, const links[], value, size = sizeof links)
 {
 	if (value < 0) return head - 1;
+	if (value >= size) return -1;
 	if (PP_IterContains(links, value, size)) return links[value];
 	while (++value < size)
 	{
@@ -278,11 +283,43 @@ stock PP_IterLast(count, const links[], size = sizeof links)
 // Only called by loops, after the last value or when the current value was removed.
 stock PP_IterResume(const links[], link, size = sizeof links)
 {
-	while (link < -2)
+	if (link >= -2) return -1;
+
+	// Which value was it, and what was the next one?
+	new value, next;
+	if (PP_ITER_IS_BACK(link)) next = (link & 0x7FFFFFFF) >>> 15, value = next - 1;
+	else if (size > 0x8000) value = -3 - link;
+	else if (link != -3) next = -link >>> 15, value = -link & 0x7FFF;
+
+	// That one can be removed as well. Follow them until one is still there.
+	new last = value;
+	while (last < next < size)
 	{
-		// Follow the values after the removed ones, until one is still there.
-		new value = PP_ITER_IS_BACK(link) ? (link & 0x7FFFFFFF) >>> 15 : -2 - link;
-		if (value >= size) return -1;
+		link = links[next];
+		if (PP_ITER_USED(link))
+		{
+			// Values can have been added before it.
+			for (;;)
+			{
+				if (next - 1 == value) return next;
+				link = links[next - 1];
+				if (PP_ITER_USED(link)) next--;
+				else if (!PP_ITER_IS_BACK(link)) break;
+				else if ((link & 0x7FFF) - 1 <= value) return next;
+				else next = (link & 0x7FFF) - 1;
+			}
+			break;
+		}
+		if (link >= -2 || size > 0x8000) break;
+		last = next;
+		next = PP_ITER_IS_BACK(link) ? (link & 0x7FFFFFFF) >>> 15 : -link >>> 15;
+	}
+
+	// Nothing was left, but values can have been added after it.
+	link = links[size - 1];
+	if (PP_ITER_IS_BACK(link) && (link & 0x7FFF) - 1 <= value) return -1;
+	while (++value < size)
+	{
 		link = links[value];
 		if (PP_ITER_USED(link)) return value;
 	}
@@ -309,6 +346,25 @@ stock PP_IterResume(const links[], link, size = sizeof links)
 // loop uses PP_IterLoop instead. It is set right before it is checked, so all loops can share it.
 stock PP_IterLoop;
 
+// Empties the rest of an array when the element of a container is shorter, because the last
+// element is still there. Always returns true.
+#define PP_ITER_FILL(%0) __emit(load.s.alt data, load.s.pri count, idxaddr, move.alt, zero.pri, fill %0)
+stock bool:PP_IterFill(AnyTag:data[], count, size = sizeof data)
+{
+	if (count >= size) return true;
+	for (; size - count >= 128; count += 128) PP_ITER_FILL(512);
+	// Less than 128 cells are left: one `fill` for every bit of that number.
+	size -= count;
+	if (size & 64) PP_ITER_FILL(256), count += 64;
+	if (size & 32) PP_ITER_FILL(128), count += 32;
+	if (size & 16) PP_ITER_FILL(64), count += 16;
+	if (size & 8) PP_ITER_FILL(32), count += 8;
+	if (size & 4) PP_ITER_FILL(16), count += 4;
+	if (size & 2) PP_ITER_FILL(8), count += 2;
+	if (size & 1) data[count] = 0;
+	return true;
+}
+
 #define foreach%1(%0) for(new PP_FE_OLD|||PP_FE_COLON|||%0|||)
 
 // Name, i
@@ -317,24 +373,31 @@ stock PP_IterLoop;
 // Moves whatever is in front of the first colon.
 #define new%0|||%1|||%2:%3||| %1|||%0|||%2|||%3|||
 #define PP_FE_COLON|||%0PP_FE_OLD|||%1|||%2||| pp_fe_n:PP_FE_VAR|||%1|||%2|||
-// Does it start with `new`? For a variable like `newest`, %7 is not empty.
-#define pp_fe_n:PP_FE_VAR|||%9new%7\32;%0|||%1||| pp_fe_x@%7:PP_FE_VAR|||%9new%7 %0|||%1|||
-#define pp_fe_x@:PP_FE_VAR|||%9new%7\32;%0|||%1||| new %0 PP_FE_NEW|||PP_FE_TAG|||new %0|||%1|||
+// Does it start with `new`? Then %9 and %7 are empty. For variables like `newest` and `renew` they are not.
+#define pp_fe_n:PP_FE_VAR|||%9new%7\32;%0|||%1||| pp_fe_q:pp_fe_w:~%9!%7^%0|||%1|||
+#define pp_fe_q:pp_fe_w:~!^%0|||%1||| PP_FE_DIM|||%0|||PP_FE_ARRAY[]|||PP_FE_PLAIN|||%0|||%1|||
+#define pp_fe_w:~%9!%7^%0|||%1||| PP_FE_VAR|||%9new%7 %0|||%1|||
+
+// Is it an array, like `new data[SIZE]`? Then the first `[` is in the variable and %2 is PP_FE_ARRAY[],
+// otherwise it is the one in PP_FE_ARRAY[] and %2 is PP_FE_PLAIN.
+#define PP_FE_DIM|||%0[%1|||%2||| %2|||
+#define PP_FE_PLAIN|||%0|||%1||| new %0 PP_FE_NEW|||PP_FE_TAG|||new %0|||%1|||
 
 // i : Name
 #define PP_FE_VAR|||%0|||%1||| (PP_IterLoop=_:(_:%0=_:pp_fe_f:pp_fe_g:%1|||));PP_IterLoop>=0;PP_IterLoop=pp_fe_e:pp_fe_h:%1|||%0|||)for(;~(_:%0)&cellmin;pp_fe_a:pp_fe_b:%0|||%1|||
 
 // new i : Name
-#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
+#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
 
 // new Tag:i : Name
-#define PP_FE_TAG|||%9PP_FE_NEW|||new%0|||%1|||%2||| new%0:%1=%0:(_:pp_fe_f:pp_fe_g:%2|||);pp_fe_l:%2|||%1|||
+#define PP_FE_TAG|||%9|||new%0|||%1|||%2||| PP_FE_DIM|||%1|||PP_FE_TAGGED_ARRAY[]|||PP_FE_TAGGED|||%0|||%1|||%2|||
+#define PP_FE_TAGGED|||%0|||%1|||%2||| new%0:%1=%0:_:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%2|||;pp_fe_l:%2|||%1|||
 
 // The rest of both loops. `~i & cellmin` is a faster way to write `i >= 0`.
-#define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_t:pp_fe_u:pp_fe_v:%0|||%1|||
+#define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_t:pp_fe_m:pp_fe_u:pp_fe_v:%0|||%1|||
 
 // The first value.
-#define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| PP_IterLast(pp_c@%0,pp_a@%0)
+#define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| %9PP_IterLast(pp_c@%0,pp_a@%0%8)
 #define pp_fe_g:%0||| (pp_h@%0-1)
 
 // After the inner loop: continue if the current value was removed.
@@ -343,7 +406,7 @@ stock PP_IterLoop;
 
 // The same for a new variable, which doesn't have to be -1 at the end.
 #define pp_fe_o:pp_fe_p:%9Reverse(%0)%8|||%1||| (-1)
-#define pp_fe_p:%0|||%1||| (_:%1<-2?PP_IterResume(pp_a@%0,(_:%1)):-1)
+#define pp_fe_p:%0|||%1||| (_:%1<-2?(PP_IterResume(pp_a@%0,(_:%1))):-1)
 
 // The step to the next value.
 #define pp_fe_r:pp_fe_s:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterBack(pp_a@%0,_:%1))
@@ -351,12 +414,38 @@ stock PP_IterLoop;
 
 // The step for variables that are not in an array. This is `i = links[i]` as well, but `lidx` does that in one
 // instruction, without a bounds check. In an array of iterators, `Name[x]` is the offset from
-// that cell to the links, so add them first.
+// that cell to the links, so add them first. With two indexes `__emit` can't be used.
 #define pp_fe_a:pp_fe_b:%0[%2]%3|||%1||| pp_fe_r:pp_fe_s:%1|||%0[%2]%3|||
-#define pp_fe_b:%0|||%1||| pp_fe_t:pp_fe_u:pp_fe_v:%1|||%0|||
-#define pp_fe_t:pp_fe_u:pp_fe_v:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterBack(pp_a@%0,_:%1))
-#define pp_fe_u:pp_fe_v:%0[%2]%3|||%1||| __emit(addr.u.pri pp_a@%0[%2],move.alt,load.i,add,move.alt,load.u.pri %1,lidx,stor.u.pri %1)
+#define pp_fe_b:%0|||%1||| pp_fe_t:pp_fe_m:pp_fe_u:pp_fe_v:%1|||%0|||
+#define pp_fe_t:pp_fe_m:pp_fe_u:pp_fe_v:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterBack(pp_a@%0,_:%1))
+#define pp_fe_m:pp_fe_u:pp_fe_v:%0[%2][%4]%3|||%1||| (_:%1=pp_a@%0[%2][%4]%3[_:%1])
+#define pp_fe_u:pp_fe_v:%0[%2]%3|||%1||| __emit(addr.u.pri pp_a@%0[(%2)],move.alt,load.i,add,move.alt,load.u.pri %1,lidx,stor.u.pri %1)
 #define pp_fe_v:%0|||%1||| __emit(addr.u.alt pp_a@%0[0],load.u.pri %1,lidx,stor.u.pri %1)
+
+// PawnPlus containers, only with a new variable:
+//
+//   foreach (new value : List(list))   foreach (new key : Map(map))   foreach (new value : Pool(pool))
+//
+// These replace both loops with a single one, which uses the PawnPlus iterator `pp_i@value`.
+// The value is read in the condition, because every number is valid in a container.
+// `| 1` makes that always true, and prevents a warning when the script only uses foreach_iter.
+#define pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%9List(%0)%8|||;pp_fe_l:%7|||%1||| PP_FE_EACH|||%1|||%9list_iter(%0)%8|||iter_get|||
+#define pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%9Map(%0)%8|||;pp_fe_l:%7|||%1||| PP_FE_EACH|||%1|||%9map_iter(%0)%8|||iter_get_key|||
+#define pp_fe_k:pp_fe_f:pp_fe_g:%9Pool(%0)%8|||;pp_fe_l:%7|||%1||| PP_FE_EACH|||%1|||%9pool_iter(%0)%8|||iter_get|||
+#define PP_FE_EACH|||%0|||%1|||%2||| 0,Iter:pp_i@%0=%1;iter_inside(pp_i@%0)&&(_:%0=%2(pp_i@%0),_:%0|1);iter_move_next(pp_i@%0)
+#define pp_i@%0\32; pp_i@
+
+// The same with an array: `new data[SIZE] : List(list)`.
+#define PP_FE_ARRAY[]|||PP_FE_PLAIN|||%0[%2]%3|||%1||| new %0[%2]%3,Iter:pp_i@%0=Iter:pp_fe_x:pp_fe_y:pp_fe_z:%1|||%0|||
+#define PP_FE_TAGGED_ARRAY[]|||PP_FE_TAGGED|||%4|||%0[%2]%3|||%1||| new%4:%0[%2]%3,Iter:pp_i@%0=Iter:pp_fe_x:pp_fe_y:pp_fe_z:%1|||%0|||
+#define pp_fe_x:pp_fe_y:pp_fe_z:%9List(%0)%8|||%1||| PP_FE_COPY|||%1|||%9list_iter(%0)%8|||iter_get_arr|||
+#define pp_fe_y:pp_fe_z:%9Map(%0)%8|||%1||| PP_FE_COPY|||%1|||%9map_iter(%0)%8|||iter_get_key_arr|||
+#define pp_fe_z:%9Pool(%0)%8|||%1||| PP_FE_COPY|||%1|||%9pool_iter(%0)%8|||iter_get_arr|||
+#define PP_FE_COPY|||%0|||%1|||%2||| %1;iter_inside(pp_i@%0)&&PP_IterFill(%0,%2(pp_i@%0,%0));iter_move_next(pp_i@%0)
+
+// The PawnPlus iterator of such a loop, for everything that needs more than the value:
+// iter_get(foreach_iter(key)), iter_erase(foreach_iter(value), true)
+#define foreach_iter(%0) pp_i@%0
 
 // ---------------------------------------------------------------------------
 // Built-in iterators
@@ -443,11 +532,26 @@ public _pp@on_init@PPForeach()
 #if !defined PP_FOREACH_NO_VEHICLES
 	new Iterator:Vehicle<MAX_VEHICLES>;
 
+	// The server creates and destroys the carriages of a train by itself.
+	#define PP_IS_TRAIN(%0) (%0 == 537 || %0 == 538 || %0 == 569 || %0 == 570)
+
+	// Only changes what is wrong, so that loops can continue.
+	static stock PP_ForeachSyncVehicles()
+	{
+		for (new i = 1; i < MAX_VEHICLES; i++)
+		{
+			if (IsValidVehicle(i)) Iter_Add(Vehicle, i);
+			else Iter_Remove(Vehicle, i);
+		}
+	}
+
 	forward PP_ForeachCreateVehicle(modelid, Float:x, Float:y, Float:z, Float:angle, colour1, colour2, respawnDelay, bool:addSiren);
 	public PP_ForeachCreateVehicle(modelid, Float:x, Float:y, Float:z, Float:angle, colour1, colour2, respawnDelay, bool:addSiren)
 	{
+		if (numargs() < 9) addSiren = false;
 		new vehicleid = CreateVehicle(modelid, x, y, z, angle, colour1, colour2, respawnDelay, addSiren);
 		if (vehicleid > 0) Iter_Add(Vehicle, vehicleid);
+		if (PP_IS_TRAIN(modelid)) PP_ForeachSyncVehicles();
 		return vehicleid;
 	}
 
@@ -456,22 +560,26 @@ public _pp@on_init@PPForeach()
 	{
 		new vehicleid = AddStaticVehicle(modelid, x, y, z, angle, colour1, colour2);
 		if (vehicleid > 0) Iter_Add(Vehicle, vehicleid);
+		if (PP_IS_TRAIN(modelid)) PP_ForeachSyncVehicles();
 		return vehicleid;
 	}
 
 	forward PP_ForeachAddStaticEx(modelid, Float:x, Float:y, Float:z, Float:angle, colour1, colour2, respawnDelay, bool:addSiren);
 	public PP_ForeachAddStaticEx(modelid, Float:x, Float:y, Float:z, Float:angle, colour1, colour2, respawnDelay, bool:addSiren)
 	{
+		if (numargs() < 9) addSiren = false;
 		new vehicleid = AddStaticVehicleEx(modelid, x, y, z, angle, colour1, colour2, respawnDelay, addSiren);
 		if (vehicleid > 0) Iter_Add(Vehicle, vehicleid);
+		if (PP_IS_TRAIN(modelid)) PP_ForeachSyncVehicles();
 		return vehicleid;
 	}
 
 	forward PP_ForeachDestroyVehicle(vehicleid);
 	public PP_ForeachDestroyVehicle(vehicleid)
 	{
-		new result = DestroyVehicle(vehicleid);
+		new modelid = GetVehicleModel(vehicleid), result = DestroyVehicle(vehicleid);
 		if (!IsValidVehicle(vehicleid)) Iter_Remove(Vehicle, vehicleid);
+		if (PP_IS_TRAIN(modelid)) PP_ForeachSyncVehicles();
 		return result;
 	}
 #endif
@@ -500,11 +608,7 @@ public _pp@on_init@PPForeach()
 	static stock PP_ForeachSync()
 	{
 		#if !defined PP_FOREACH_NO_VEHICLES
-			Iter_Clear(Vehicle);
-			for (new i = 1; i < MAX_VEHICLES; i++)
-			{
-				if (IsValidVehicle(i)) Iter_Add(Vehicle, i);
-			}
+			PP_ForeachSyncVehicles();
 		#endif
 		#if !defined PP_FOREACH_NO_ACTORS
 			Iter_Clear(Actor);

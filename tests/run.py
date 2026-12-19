@@ -116,6 +116,7 @@ def main():
     no_builtins = {"PP_FOREACH_NO_PLAYERS": "", "PP_FOREACH_NO_VEHICLES": "", "PP_FOREACH_NO_ACTORS": ""}
     run_test(args, server_root, "iterators", "iterators")
     run_test(args, server_root, "iterators without the built-in ones", "iterators", defines=no_builtins)
+    run_test(args, server_root, "PawnPlus containers", "containers")
     run_test(args, server_root, "players, vehicles and actors", "server", filterscripts=("server_filterscript",))
 
 
