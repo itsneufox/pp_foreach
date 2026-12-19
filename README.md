@@ -104,20 +104,26 @@ Compared with the public versions of [samp-foreach](https://github.com/karimcamb
 
 | Nanoseconds per operation | pp_foreach | samp-foreach | Open-GTO foreach | YSI y_iterate |
 |---|---:|---:|---:|---:|
-| Loop, 1000 of 1000 values | **11** | 15 | **12** | 14 |
-| Loop, 50 of 1000 values | **13** | 15 | **14** | 16 |
-| Loop over 50 connected NPCs (`Character`) | **13** | 15 | 16 | 16 |
-| Add and remove 1000 values, in order | **150** | 4,925 | 5,400 | 200 |
-| Add and remove 1000 values, shuffled | **242** | 6,212 | 6,635 | 288 |
-| `Iter_Contains` | **40** | 48 | 51 | 51 |
-| `Iter_Random`, 50 of 1000 values | **520** | 600 | 600 | **490** |
+| Loop, 1000 of 1000 values | **13** | **13** | **13** | 15 |
+| Loop, 50 of 1000 values | **14** | 16 | **14** | 16 |
+| Loop over 50 connected NPCs (`Character`) | **14** | 16 | **15** | 16 |
+| Loop with an existing variable, 1000 of 1000 values | **17** | **17** | **16** | 18 |
+| Add and remove 1000 values, in order | **142** | 4,842 | 4,925 | 200 |
+| Add and remove 1000 values, shuffled | **215** | 5,858 | 5,928 | 282 |
+| `Iter_Contains` | **45** | **45** | **46** | 50 |
+| `Iter_Random`, 50 of 1000 values | **190** | 577 | 588 | 509 |
+| `Iter_Last`, 50 of 1000 values | **60** | 395 | 405 | 90 |
+| `Iter_Free`, the first 500 of 1000 used | **2,500** | 10,250 | 10,750 | 11,250 |
+| `Iter_Clear`, 1000 of 1000 values | **7,812** | 20,833 | 19,531 | 16,927 |
+| Add 50 of 1000 values and `Iter_Clear` | **12,250** | 52,000 | 52,250 | 27,750 |
 
 AMD Ryzen 7 5800X 8-Core Processor, Linux, 7 runs, median. Bold: the fastest, and anything within 10% of it.
 Without a library, checking every id with `IsPlayerConnected`: 440 per connected NPC.
 
-* **Loops are faster** than in YSI, by about 3 nanoseconds per step, and as fast as or faster than in the standalone versions. This is with `foreach (new i : Player)`, compiled with `-d3`. With an existing variable, `foreach (i : Player)`, they are slower
+* **Loops are as fast** as in the standalone versions, and slightly faster than in YSI
 * **Adding and removing is much faster** than in the standalone versions, and faster than in YSI
-* The rest is as fast as the fastest one, or close to it
+* `Iter_Random`, `Iter_Last`, `Iter_Free` and `Iter_Clear` are faster than in all of them. `Iter_Contains` is about the same
+* This is for scripts compiled with `-d3`. With other options the differences can be smaller
 
 Check it yourself. This downloads the other libraries at fixed commits, runs the same [script](tests/benchmark.pwn) with each of them, checks that they all get the same results, and prints the table above:
 

@@ -39,6 +39,10 @@
 //   -2    removed, and there was no value after it
 //   < -2  removed: -2 - (the value after it), so that loops can continue from here
 //
+// The link right before a value, when that one is not in the iterator, also says what the previous
+// value is, so that nobody has to search for it. The last link does the same for the last value.
+// See PP_ITER_BACK. This is only for values up to 32767, others are found by searching.
+//
 // This way everything starts out as 0, and no iterator has to be initialised.
 #define Iterator:%0<%1> pp_c@%0,pp_h@%0,pp_a@%0[%1]
 #define IteratorArray:%0<%1> Iterator:%0<%1>
@@ -59,56 +63,92 @@
 #define Iter_Count(%0) (pp_c@%0)
 #define Iter_Clear(%0) PP_IterClear(pp_c@%0,pp_h@%0,pp_a@%0)
 #define Iter_Init(%0) PP_IterInit(pp_c@%0,pp_h@%0,pp_a@%0)
-#define Iter_Free(%0) PP_IterFree(pp_a@%0)
+#define Iter_Free(%0) PP_IterFree(pp_c@%0,pp_h@%0,pp_a@%0)
 #define Iter_Alloc(%0) PP_IterAlloc(pp_c@%0,pp_h@%0,pp_a@%0)
-#define Iter_Random(%0) PP_IterRandom(pp_c@%0,pp_h@%0,pp_a@%0)
+#define Iter_Random(%0) PP_IterWalk(pp_h@%0-1,pp_a@%0,pp_c@%0?random(pp_c@%0):-1)
 #define Iter_First(%0) (pp_h@%0-1)
-#define Iter_Last(%0) PP_IterPrev(pp_a@%0,-1)
+#define Iter_Last(%0) PP_IterLast(pp_c@%0,pp_a@%0)
 #define Iter_Next(%0,%1) PP_IterNext(pp_h@%0,pp_a@%0,%1)
 #define Iter_Prev(%0,%1) PP_IterPrev(pp_a@%0,%1)
 #define Iter_Begin(%0) (-1)
 #define Iter_End(%0) (-1)
 
+// `value = links[value]`, 1, 2, 4 or 8 times. Every `lidx` does it once, and keeps the address
+// of the links for the next one.
+#define PP_ITER_WALK(%0) __emit(addr.u.alt links[0], load.u.pri value, %0, stor.u.pri value)
+
+// Is it in the iterator? `%0` must be a variable.
+#define PP_ITER_USED(%0) (%0 > 0 || %0 == -1)
+
+// 0 <= value < size
+#define PP_ITER_VALID() __emit(load.u.alt size, load.u.pri value, less)
+
+// The link of `next - 1`, if that is not in the iterator. It contains the value after it, which
+// is `next`, and the value before it, which can be -1. After the last value, `next` is the size.
+#define PP_ITER_BACK(%0,%1) (cellmin | (%1) << 15 | (%0) + 1)
+#define PP_ITER_IS_BACK(%0) (%0 < -0x40000000)
+#define PP_ITER_MAX_BACK (0x7FFF)
+
 stock bool:PP_IterContains(const links[], value, size = sizeof links)
 {
-	return 0 <= value < size && links[value] && links[value] > -2;
-}
-
-// The last value before `value`, or -1.
-stock PP_IterBefore(head, const links[], value)
-{
-	if (!head || head > value) return -1;
-	while (!links[--value] || links[value] < -1) {}
-	return value;
+	if (!PP_ITER_VALID()) return false;
+	PP_ITER_WALK(lidx);
+	if (value > 0) return true;
+	return value == -1;
 }
 
 stock bool:PP_IterAdd(&count, &head, links[], value, size = sizeof links)
 {
-	if (!(0 <= value < size) || (links[value] && links[value] > -2)) return false;
+	if (!PP_ITER_VALID()) return false;
+	new next = links[value], before = -1;
+	if (PP_ITER_USED(next)) return false;
 
-	new before = PP_IterBefore(head, links, value);
-	if (before == -1)
+	if (!head || head > value)
 	{
-		links[value] = head ? head - 1 : -1;
+		next = head - 1;
 		head = value + 1;
 	}
 	else
 	{
-		links[value] = links[before];
+		before = value - 1;
+		next = links[before];
+		if (!next || next < -1)
+		{
+			// Usually it goes after the last value, which the last link knows.
+			next = links[size - 1];
+			if (PP_ITER_IS_BACK(next) && (next & 0x7FFF) <= value) before = (next & 0x7FFF) - 1, next = -1;
+			else
+			{
+				do next = links[--before];
+				while (!next || next < -1);
+			}
+		}
 		links[before] = value;
 	}
+	links[value] = next;
+	if (before != value - 1 && value <= PP_ITER_MAX_BACK) links[value - 1] = PP_ITER_BACK(before, value);
+	if ((next == -1 ? (next = size) : next) != value + 1 && next <= PP_ITER_MAX_BACK) links[next - 1] = PP_ITER_BACK(value, next);
 	count++;
 	return true;
 }
 
 stock bool:PP_IterRemove(&count, &head, links[], value, size = sizeof links)
 {
-	if (!PP_IterContains(links, value, size)) return false;
+	if (!PP_ITER_VALID()) return false;
+	new next = links[value], before = -1;
+	if (!PP_ITER_USED(next)) return false;
 
-	new before = PP_IterBefore(head, links, value), next = links[value];
-	if (before == -1) head = next + 1;
-	else links[before] = next;
+	if (head > value) head = next + 1;
+	else
+	{
+		before = value - 1;
+		new link = links[before];
+		if (PP_ITER_IS_BACK(link)) before = (link & 0x7FFF) - 1;
+		else while (!link || link < -1) link = links[--before];
+		links[before] = next;
+	}
 	links[value] = next == -1 ? -2 : -2 - next;
+	if ((next == -1 ? (next = size) : next) <= PP_ITER_MAX_BACK) links[next - 1] = PP_ITER_BACK(before, next);
 	count--;
 	return true;
 }
@@ -122,10 +162,20 @@ stock bool:PP_IterSafeRemove(&count, &head, links[], value, &current, size = siz
 	return true;
 }
 
+// new next = links[value]; links[value] = -2; value = next;
+#define PP_ITER_CLEAR_NEXT() __emit(addr.u.alt links[0], load.u.pri value, idxaddr, move.alt, load.i, stor.u.pri value, const.pri -2, stor.i)
+
 stock PP_IterClear(&count, &head, links[], size = sizeof links)
 {
+	#pragma unused size
 	// Not 0, so that a loop that is still running ends.
-	for (new i; i < size; i++) links[i] = -2;
+	new value = head - 1, left = count;
+	while (left >= 4)
+	{
+		PP_ITER_CLEAR_NEXT(), PP_ITER_CLEAR_NEXT(), PP_ITER_CLEAR_NEXT(), PP_ITER_CLEAR_NEXT();
+		left -= 4;
+	}
+	while (left--) PP_ITER_CLEAR_NEXT();
 	count = head = 0;
 }
 
@@ -134,27 +184,42 @@ stock PP_IterInit(counts[], heads[], links[][], iterators = sizeof links, size =
 	for (new i; i < iterators; i++) PP_IterClear(counts[i], heads[i], links[i], size);
 }
 
-stock PP_IterFree(const links[], size = sizeof links)
+stock PP_IterFree(count, head, const links[], size = sizeof links)
 {
-	for (new i; i < size; i++)
+	if (head != 1) return 0;
+	if (count >= size) return -1;
+	// Values are in order, so if the 8th value after this one is 8 higher, nothing is missing.
+	new value, last;
+	while (count > 8)
 	{
-		if (!links[i] || links[i] < -1) return i;
+		PP_ITER_WALK(lidx, lidx, lidx, lidx, lidx, lidx, lidx, lidx);
+		if (value != last + 8) break;
+		last = value;
+		count -= 8;
 	}
-	return -1;
+	while (links[last] == last + 1) last++;
+	return last + 1;
 }
 
 stock PP_IterAlloc(&count, &head, links[], size = sizeof links)
 {
-	new value = PP_IterFree(links, size);
+	new value = PP_IterFree(count, head, links, size);
 	if (value != -1) PP_IterAdd(count, head, links, value, size);
 	return value;
 }
 
-stock PP_IterRandom(count, head, const links[])
+// The value that comes `steps` after the first one, or -1 if `steps` is negative.
+stock PP_IterWalk(value, const links[], steps)
 {
-	if (count <= 0) return -1;
-	new value = head - 1;
-	for (new i = random(count); i > 0; i--) value = links[value];
+	if (steps < 0) return -1;
+	while (steps >= 8)
+	{
+		PP_ITER_WALK(lidx, lidx, lidx, lidx, lidx, lidx, lidx, lidx);
+		steps -= 8;
+	}
+	if (steps & 4) PP_ITER_WALK(lidx, lidx, lidx, lidx);
+	if (steps & 2) PP_ITER_WALK(lidx, lidx);
+	if (steps & 1) PP_ITER_WALK(lidx);
 	return value;
 }
 
@@ -165,7 +230,8 @@ stock PP_IterNext(head, const links[], value, size = sizeof links)
 	if (PP_IterContains(links, value, size)) return links[value];
 	while (++value < size)
 	{
-		if (links[value] && links[value] > -2) return value;
+		new link = links[value];
+		if (PP_ITER_USED(link)) return value;
 	}
 	return -1;
 }
@@ -173,23 +239,52 @@ stock PP_IterNext(head, const links[], value, size = sizeof links)
 // The previous value, or -1. Use -1 as `value` to get the last one.
 stock PP_IterPrev(const links[], value, size = sizeof links)
 {
-	if (value < 0 || value > size) value = size;
+	new link;
+	if (PP_ITER_VALID())
+	{
+		if (!value) return -1;
+		link = links[value - 1];
+		if (link > 0) return value - 1;
+		// Only right if `value` is still in the iterator.
+		if (PP_ITER_IS_BACK(link) && (links[value] > 0 || links[value] == -1)) return (link & 0x7FFF) - 1;
+	}
+	else value = size;
 	while (--value >= 0)
 	{
-		if (links[value] && links[value] > -2) return value;
+		link = links[value];
+		if (PP_ITER_USED(link)) return value;
 	}
 	return -1;
 }
 
+// The same for loops, where `value` was in the iterator, and may be removed by now.
+stock PP_IterBack(const links[], value)
+{
+	if (value <= 0) return -1;
+	new link = links[value - 1];
+	if (link > 0) return value - 1;
+	if (PP_ITER_IS_BACK(link) && (links[value] > 0 || links[value] == -1)) return (link & 0x7FFF) - 1;
+	return PP_IterPrev(links, value, value + 1);
+}
+
+stock PP_IterLast(count, const links[], size = sizeof links)
+{
+	if (!count) return -1;
+	new link = links[size - 1];
+	if (PP_ITER_IS_BACK(link)) return (link & 0x7FFF) - 1;
+	return PP_IterPrev(links, -1, size);
+}
+
 // Only called by loops, after the last value or when the current value was removed.
-stock PP_IterResume(const links[], link)
+stock PP_IterResume(const links[], link, size = sizeof links)
 {
 	while (link < -2)
 	{
 		// Follow the values after the removed ones, until one is still there.
-		new value = -2 - link;
+		new value = PP_ITER_IS_BACK(link) ? (link & 0x7FFFFFFF) >>> 15 : -2 - link;
+		if (value >= size) return -1;
 		link = links[value];
-		if (link && link > -2) return value;
+		if (PP_ITER_USED(link)) return value;
 	}
 	return -1;
 }
@@ -210,7 +305,10 @@ stock PP_IterResume(const links[], link)
 //
 // The inner one does all the work, and ends at any negative link. The outer one then continues
 // if that was because the current value was removed. After a `break`, `i` is not negative, and
-// the outer loop ends too. An existing variable has to keep its value then, so it gets one loop.
+// the outer loop ends too. An existing variable has to keep its value then, so there the outer
+// loop uses PP_IterLoop instead. It is set right before it is checked, so all loops can share it.
+stock PP_IterLoop;
+
 #define foreach%1(%0) for(new PP_FE_OLD|||PP_FE_COLON|||%0|||)
 
 // Name, i
@@ -224,7 +322,7 @@ stock PP_IterResume(const links[], link)
 #define pp_fe_x@:PP_FE_VAR|||%9new%7\32;%0|||%1||| new %0 PP_FE_NEW|||PP_FE_TAG|||new %0|||%1|||
 
 // i : Name
-#define PP_FE_VAR|||%0|||%1||| (_:%0=_:pp_fe_f:pp_fe_g:%1|||);(_:%0>=0||(_:%0=pp_fe_e:pp_fe_h:%1|||%0|||)>=0);pp_fe_r:pp_fe_s:%1|||%0|||
+#define PP_FE_VAR|||%0|||%1||| (PP_IterLoop=_:(_:%0=_:pp_fe_f:pp_fe_g:%1|||));PP_IterLoop>=0;PP_IterLoop=pp_fe_e:pp_fe_h:%1|||%0|||)for(;~(_:%0)&cellmin;pp_fe_a:pp_fe_b:%0|||%1|||
 
 // new i : Name
 #define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
@@ -236,25 +334,27 @@ stock PP_IterResume(const links[], link)
 #define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_t:pp_fe_u:pp_fe_v:%0|||%1|||
 
 // The first value.
-#define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| PP_IterPrev(pp_a@%0,-1)
+#define pp_fe_f:pp_fe_g:%9Reverse(%0)%8||| PP_IterLast(pp_c@%0,pp_a@%0)
 #define pp_fe_g:%0||| (pp_h@%0-1)
 
-// When there is no next value: was the current one removed, or is this the end?
+// After the inner loop: continue if the current value was removed.
 #define pp_fe_e:pp_fe_h:%9Reverse(%0)%8|||%1||| (-1)
-#define pp_fe_h:%0|||%1||| PP_IterResume(pp_a@%0,_:%1)
+#define pp_fe_h:%0|||%1||| (_:%1<-1?((_:%1)=PP_IterResume(pp_a@%0,(_:%1))):-1)
 
-// The same for the outer loop, without a call when nothing was removed.
+// The same for a new variable, which doesn't have to be -1 at the end.
 #define pp_fe_o:pp_fe_p:%9Reverse(%0)%8|||%1||| (-1)
 #define pp_fe_p:%0|||%1||| (_:%1<-2?PP_IterResume(pp_a@%0,(_:%1)):-1)
 
 // The step to the next value.
-#define pp_fe_r:pp_fe_s:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterPrev(pp_a@%0,_:%1))
+#define pp_fe_r:pp_fe_s:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterBack(pp_a@%0,_:%1))
 #define pp_fe_s:%0|||%1||| (_:%1=pp_a@%0[_:%1])
 
-// The same for the inner loop. This is `i = links[i]` as well, but `lidx` does that in one
+// The step for variables that are not in an array. This is `i = links[i]` as well, but `lidx` does that in one
 // instruction, without a bounds check. In an array of iterators, `Name[x]` is the offset from
 // that cell to the links, so add them first.
-#define pp_fe_t:pp_fe_u:pp_fe_v:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterPrev(pp_a@%0,_:%1))
+#define pp_fe_a:pp_fe_b:%0[%2]%3|||%1||| pp_fe_r:pp_fe_s:%1|||%0[%2]%3|||
+#define pp_fe_b:%0|||%1||| pp_fe_t:pp_fe_u:pp_fe_v:%1|||%0|||
+#define pp_fe_t:pp_fe_u:pp_fe_v:%9Reverse(%0)%8|||%1||| (_:%1=PP_IterBack(pp_a@%0,_:%1))
 #define pp_fe_u:pp_fe_v:%0[%2]%3|||%1||| __emit(addr.u.pri pp_a@%0[%2],move.alt,load.i,add,move.alt,load.u.pri %1,lidx,stor.u.pri %1)
 #define pp_fe_v:%0|||%1||| __emit(addr.u.alt pp_a@%0[0],load.u.pri %1,lidx,stor.u.pri %1)
 

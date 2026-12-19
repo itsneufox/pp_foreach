@@ -33,10 +33,15 @@ TESTS = {
     "loop_full": "Loop, 1000 of 1000 values",
     "loop_sparse": "Loop, 50 of 1000 values",
     "loop_connected": "Loop over 50 connected NPCs (`Character`)",
+    "loop_existing": "Loop with an existing variable, 1000 of 1000 values",
     "add_remove_ascending": "Add and remove 1000 values, in order",
     "add_remove_shuffled": "Add and remove 1000 values, shuffled",
     "contains": "`Iter_Contains`",
     "random": "`Iter_Random`, 50 of 1000 values",
+    "last": "`Iter_Last`, 50 of 1000 values",
+    "free": "`Iter_Free`, the first 500 of 1000 used",
+    "clear_full": "`Iter_Clear`, 1000 of 1000 values",
+    "add_clear_sparse": "Add 50 of 1000 values and `Iter_Clear`",
 }
 
 
