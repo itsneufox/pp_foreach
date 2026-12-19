@@ -216,6 +216,12 @@ stock TestForms()
     new seen[SIZE];
     for (new i; i < 3000; i++) seen[Iter_Random(List)]++;
     Check(seen[0] > 800 && seen[7] > 800 && seen[23] > 800, "Iter_Random is even", seen[0], seen[7]);
+
+    // Enough values to take many steps at once.
+    new Iterator:All[2]<SIZE>, all[SIZE];
+    for (new i; i < SIZE; i++) Iter_Add(All[1], i);
+    for (new i; i < 1000 * SIZE; i++) all[Iter_Random(All[1])]++;
+    for (new i; i < SIZE; i++) Check(800 < all[i] < 1200, "Iter_Random is even with many values", i, all[i]);
 }
 
 stock FirstAbove(minimum)
@@ -279,16 +285,89 @@ stock TestControlFlow()
     }
     Expect("4 5 4 6 8 5 8 6 ", "nested loops over arrays of iterators");
 
-    Iter_Add(List, 0); Iter_Add(List, 7);
-    new value;
+    Iter_Add(List, 0); Iter_Add(List, 7); Iter_Add(List, 23);
+    new value, values[3];
+    foreach (value : List)
+    {
+        Add(value);
+        foreach (values[one] : List)
+        {
+            if (values[one] == 7) break;
+        }
+        Add(values[one]);
+        Iter_Remove(List, value);
+    }
+    Expect("0 7 7 7 23 -1 ", "existing variables, nested, while removing");
+    Check(value == -1 && values[0] == 0 && values[2] == 0, "existing variables after the loop", value, values[0]);
+    Iter_Add(List, 0); Iter_Add(List, 7); Iter_Add(List, 23);
+    foreach (value : Reverse(List)) { Add(value); if (value == 7) break; }
+    Check(value == 7, "existing variable after break in Reverse", value);
+    Expect("23 7 ", "existing variable with Reverse");
     foreach (value : List) {}
     Check(value == ITER_NONE, "existing variable after the loop", value);
+}
+
+#define BIG_FIRST (32740)
+#define BIG_SIZE (32800)
+new Iterator:Big<BIG_SIZE>, bool:bigModel[BIG_SIZE];
+
+// Values above 32767 are stored differently.
+stock TestBig()
+{
+    for (new round; round < 4000; round++)
+    {
+        new value = random(20) ? BIG_FIRST + random(BIG_SIZE - BIG_FIRST) : random(3);
+        if (random(2)) Check(Iter_Add(Big, value) == !bigModel[value], "big Iter_Add", value), bigModel[value] = true;
+        else Check(Iter_Remove(Big, value) == bigModel[value], "big Iter_Remove", value), bigModel[value] = false;
+        if (round % 8) continue;
+
+        new last = -1, count;
+        foreach (new i : Big)
+        {
+            Check(bigModel[i] && i > last, "big foreach", i, last);
+            Check(Iter_Prev(Big, i) == last, "big Iter_Prev", i, Iter_Prev(Big, i));
+            last = i;
+            count++;
+        }
+        Check(count == Iter_Count(Big) && Iter_Last(Big) == last, "big Iter_Last", Iter_Last(Big), last);
+        foreach (new i : Big)
+        {
+            // Remove the current value, the next one, or both, and continue.
+            if (random(30)) continue;
+            new next = Iter_Next(Big, i);
+            if (next != -1 && random(2)) Iter_Remove(Big, next), bigModel[next] = false;
+            Iter_Remove(Big, i), bigModel[i] = false;
+        }
+        new left;
+        for (new i = BIG_FIRST; i < BIG_SIZE; i++) left += _:bigModel[i];
+        for (new i; i < 3; i++) left += _:bigModel[i];
+        Check(left == Iter_Count(Big), "big Iter_Count", left, Iter_Count(Big));
+    }
+}
+
+stock TestFree()
+{
+    // Every possible gap, in full and not so full iterators.
+    for (new size; size <= SIZE; size++)
+    {
+        for (new gap; gap < size; gap++)
+        {
+            Iter_Clear(List);
+            for (new i; i < size; i++) if (i != gap) Iter_Add(List, i);
+            Check(Iter_Free(List) == gap, "Iter_Free with a gap", Iter_Free(List), gap);
+            Iter_Add(List, gap);
+            Check(Iter_Free(List) == (size == SIZE ? -1 : size), "Iter_Free without a gap", Iter_Free(List), size);
+        }
+    }
+    Iter_Clear(List);
 }
 
 public OnGameModeInit()
 {
     TestForms();
     TestControlFlow();
+    TestFree();
+    TestBig();
     Iter_Clear(List);
     TestRandomOperations();
     printf("PP_FOREACH_TEST_RESULT failures=%d", failures);
