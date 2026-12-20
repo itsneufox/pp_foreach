@@ -26,6 +26,7 @@ On Linux, compile with `-Z+`. Tested with version 3.10.11 of the compiler, older
 ```pawn
 foreach (new i : Player)            // Every player
 foreach (new i : Reverse(Vehicle))  // From high to low
+foreach (new i : PlayerInVehicle[vehicleid]) // Everybody in a vehicle
 foreach (new value : List(list))    // A PawnPlus list
 ```
 
@@ -42,7 +43,7 @@ foreach (new i : Admins) SendClientMessage(i, -1, "Hello admin!");
 
 | What | Examples |
 |---|---|
-| [Built-in iterators](https://github.com/itsneufox/pp_foreach/wiki/Built-in-iterators) | `Player`, `Bot`, `Character`, `Vehicle`, `Actor` |
+| [Built-in iterators](https://github.com/itsneufox/pp_foreach/wiki/Built-in-iterators) | `Player`, `Bot`, `Character`, `PlayerInVehicle`, `Vehicle`, `Actor` |
 | [Your own iterators](https://github.com/itsneufox/pp_foreach/wiki/Your-own-iterators) | `Iterator:Admins<MAX_PLAYERS>` |
 | [Functions](https://github.com/itsneufox/pp_foreach/wiki/Functions) | `Iter_Add`, `Iter_Remove`, `Iter_Contains`, `Iter_Random` |
 | [PawnPlus containers](https://github.com/itsneufox/pp_foreach/wiki/PawnPlus-containers) | `List(list)`, `Map(map)`, `Pool(pool)` |

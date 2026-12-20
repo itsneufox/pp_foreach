@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v1.2.0 - 2026/12/20
 
 * New: `foreach (new i : PlayerInVehicle[vehicleid])` loops over the players and NPCs in a vehicle. It needs no extra memory and is always up to date
 * `foreach (List(list), value)` and the same for `Map` and `Pool` also work
