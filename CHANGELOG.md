@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* New: `foreach (new i : PlayerInVehicle[vehicleid])` loops over the players and NPCs in a vehicle. It needs no extra memory and is always up to date
+* `foreach (List(list), value)` and the same for `Map` and `Pool` also work
+
 ## v1.1.0 - 2026/12/19
 
 New: `foreach` works with PawnPlus lists, maps and pools, also with arrays. See the README.

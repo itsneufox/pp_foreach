@@ -1,4 +1,4 @@
-// pp_foreach v1.0.0 - loop over players, vehicles, actors and your own iterators.
+// pp_foreach v1.2.0 - loop over players, vehicles, actors and your own iterators.
 //
 // An iterator is a list of unique numbers from 0 to its size - 1, always in ascending order:
 //
@@ -368,7 +368,7 @@ stock bool:PP_IterFill(AnyTag:data[], count, size = sizeof data)
 #define foreach%1(%0) for(new PP_FE_OLD|||PP_FE_COLON|||%0|||)
 
 // Name, i
-#define PP_FE_OLD|||PP_FE_COLON|||%0,%1||| %1=_:pp_fe_f:pp_fe_g:%0|||;pp_fe_l:%0|||%1|||
+#define PP_FE_OLD|||PP_FE_COLON|||%0,%1||| %1=_:pp_fe_c:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%0|||;pp_fe_l:%0|||%1|||
 
 // Moves whatever is in front of the first colon.
 #define new%0|||%1|||%2:%3||| %1|||%0|||%2|||%3|||
@@ -387,11 +387,11 @@ stock bool:PP_IterFill(AnyTag:data[], count, size = sizeof data)
 #define PP_FE_VAR|||%0|||%1||| (PP_IterLoop=_:(_:%0=_:pp_fe_f:pp_fe_g:%1|||));PP_IterLoop>=0;PP_IterLoop=pp_fe_e:pp_fe_h:%1|||%0|||)for(;~(_:%0)&cellmin;pp_fe_a:pp_fe_b:%0|||%1|||
 
 // new i : Name
-#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
+#define PP_FE_NEW|||PP_FE_TAG|||new%0|||%1||| =_:pp_fe_c:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%1|||;pp_fe_l:%1|||%0|||
 
 // new Tag:i : Name
 #define PP_FE_TAG|||%9|||new%0|||%1|||%2||| PP_FE_DIM|||%1|||PP_FE_TAGGED_ARRAY[]|||PP_FE_TAGGED|||%0|||%1|||%2|||
-#define PP_FE_TAGGED|||%0|||%1|||%2||| new%0:%1=%0:_:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%2|||;pp_fe_l:%2|||%1|||
+#define PP_FE_TAGGED|||%0|||%1|||%2||| new%0:%1=%0:_:pp_fe_c:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%2|||;pp_fe_l:%2|||%1|||
 
 // The rest of both loops. `~i & cellmin` is a faster way to write `i >= 0`.
 #define pp_fe_l:%0|||%1||| _:%1>=0;_:%1=pp_fe_o:pp_fe_p:%0|||%1|||)for(;~(_:%1)&cellmin;pp_fe_t:pp_fe_m:pp_fe_u:pp_fe_v:%0|||%1|||
@@ -446,6 +446,21 @@ stock bool:PP_IterFill(AnyTag:data[], count, size = sizeof data)
 // The PawnPlus iterator of such a loop, for everything that needs more than the value:
 // iter_get(foreach_iter(key)), iter_erase(foreach_iter(value), true)
 #define foreach_iter(%0) pp_i@%0
+
+// foreach (new playerid : PlayerInVehicle[vehicleid]), also only with a new variable.
+//
+// This is not a real iterator: it asks the server where every connected player is. So it needs no
+// memory, and it is also right when a player goes from one vehicle to another without a callback.
+// The vehicle is stored once, because the player can leave it inside the loop.
+// In pp_fe_d, `%9` is whatever is in front of the name. For iterators like `MyPlayerInVehicle` it is not empty.
+#if !defined PP_FOREACH_NO_PLAYERS
+	#define pp_fe_c:pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%9PlayerInVehicle[%0]%8|||;pp_fe_l:%7|||%1||| pp_fe_d:pp_fe_dd:~%9!|||%0|||%8|||%1|||
+	#define pp_fe_d:pp_fe_dd:~!|||%0|||%8|||%1||| -1,pp_v@%1=%0%8;(_:%1=PP_IterInVehicle(pp_v@%1,_:%1))>=0;
+	#define pp_fe_dd:~%9!|||%0|||%8|||%1||| pp_fe_i:pp_fe_j:pp_fe_k:pp_fe_f:pp_fe_g:%9PlayerInVehicle[%0]%8|||;pp_fe_l:%9PlayerInVehicle[%0]%8|||%1|||
+	#define pp_v@%0\32; pp_v@
+	// Gives an error when a script has its own one, because loops wouldn't use it.
+	stock const pp_c@PlayerInVehicle = 0;
+#endif
 
 // ---------------------------------------------------------------------------
 // Built-in iterators
@@ -505,6 +520,15 @@ public _pp@on_init@PPForeach()
 	#define pp_c@NPC pp_c@Bot
 	#define pp_h@NPC pp_h@Bot
 	#define pp_a@NPC pp_a@Bot
+
+	// The next player in a vehicle, or -1. GetPlayerVehicleID is 0 for players who are not in one.
+	stock PP_IterInVehicle(vehicleid, playerid)
+	{
+		if (vehicleid <= 0) return -1;
+		playerid = PP_IterNext(pp_h@Character, pp_a@Character, playerid);
+		while (playerid >= 0 && GetPlayerVehicleID(playerid) != vehicleid) playerid = pp_a@Character[playerid];
+		return playerid;
+	}
 
 	forward PP_ForeachConnect(playerid);
 	public PP_ForeachConnect(playerid)
